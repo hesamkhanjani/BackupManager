@@ -1,0 +1,32 @@
+﻿@page "/Error"
+@attribute [AllowAnonymous]
+@attribute [ExcludeFromInteractiveRouting]
+@layout EmptyLayout
+@using System.Diagnostics
+
+<PageTitle>@L.T("Error", "خطا") · Backup Manager</PageTitle>
+
+<div class="login-page">
+    <div class="login-card">
+        <div class="login-head">
+            <span class="brand-logo"><Icon Name="alert" Size="26" /></span>
+            <h1>@L.T("Something went wrong", "خطایی رخ داد")</h1>
+            <p class="muted">@L.T("An error occurred while processing your request.", "در پردازش درخواست شما خطایی رخ داد.")</p>
+        </div>
+        @if (!string.IsNullOrEmpty(RequestId))
+        {
+            <p class="muted small" dir="ltr">Request ID: <code>@RequestId</code></p>
+        }
+        <a class="btn btn-primary btn-block" href="">@L.T("Back to dashboard", "بازگشت به داشبورد")</a>
+    </div>
+</div>
+
+@code {
+    [CascadingParameter] private Loc L { get; set; } = default!;
+    [CascadingParameter] private HttpContext? HttpContext { get; set; }
+
+    private string? RequestId { get; set; }
+
+    protected override void OnInitialized() =>
+        RequestId = Activity.Current?.Id ?? HttpContext?.TraceIdentifier;
+}

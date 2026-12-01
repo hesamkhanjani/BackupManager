@@ -1,0 +1,74 @@
+@if (Runs.Count == 0)
+{
+    <p class="muted pad">@L.T("Nothing here yet.", "موردی وجود ندارد.")</p>
+}
+else
+{
+    <div class="table-wrap">
+        <table class="table">
+            <thead>
+                <tr>
+                    <th>#</th>
+                    <th>@L.T("Started", "شروع")</th>
+                    <th>@L.T("Duration", "مدت")</th>
+                    <th>@L.T("Service", "سرویس")</th>
+                    <th>@L.T("Trigger", "نوع")</th>
+                    <th>@L.T("Status", "وضعیت")</th>
+                    <th>@L.T("Size", "حجم")</th>
+                    <th>@L.T("File", "فایل")</th>
+                    <th>@L.T("Message", "توضیحات")</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var r in Runs)
+                {
+                    <tr>
+                        <td class="muted mono">@r.Id</td>
+                        <td class="nowrap" title="@Fmt.Gregorian(r.StartedAt)">
+                            @L.DateSeconds(r.StartedAt)
+                            @if (!Compact)
+                            {
+                                <div class="muted small">@L.Ago(r.StartedAt)</div>
+                            }
+                        </td>
+                        <td class="nowrap mono">@Fmt.Duration(r.Duration)</td>
+                        <td class="nowrap">@r.Service?.Name</td>
+                        <td class="nowrap">@L.Trigger(r.Trigger)</td>
+                        <td><StatusBadge Status="r.Status" /></td>
+                        <td class="nowrap mono">@Fmt.Size(r.SizeBytes)</td>
+                        <td class="nowrap">
+                            @if (r.FileName is null)
+                            {
+                                <span class="muted">—</span>
+                            }
+                            else if (r.FileDeleted)
+                            {
+                                <span class="badge badge-muted" title="@($"{r.DeleteReason} — {L.Date(r.DeletedAt)}")">@L.T("Deleted", "حذف شده")</span>
+                            }
+                            else
+                            {
+                                <a class="btn btn-sm btn-ghost" href="api/backups/@r.Id/download" download title="@r.FileName"><Icon Name="download" Size="14" /> @L.T("Download", "دانلود")</a>
+                            }
+                        </td>
+                        <td class="msg">
+                            <span dir="auto" title="@r.Message">@r.Message</span>
+                            @if (!Compact && !string.IsNullOrWhiteSpace(r.Details))
+                            {
+                                <details>
+                                    <summary>@L.T("Details", "جزئیات")</summary>
+                                    <pre dir="ltr">@r.Details</pre>
+                                </details>
+                            }
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+}
+
+@code {
+    [CascadingParameter] private Loc L { get; set; } = default!;
+    [Parameter, EditorRequired] public List<BackupRun> Runs { get; set; } = [];
+    [Parameter] public bool Compact { get; set; }
+}

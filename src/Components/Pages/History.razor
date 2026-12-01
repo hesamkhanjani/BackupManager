@@ -1,0 +1,96 @@
+@page "/history"
+@inherits LivePage
+
+<PageTitle>@L.T("History", "تاریخچه") · Backup Manager</PageTitle>
+
+<header class="page-head">
+    <div>
+        <h1>@L.T("History", "تاریخچه")</h1>
+        <p class="muted">@L.T("Every run, including failed ones and deleted files", "همه اجراها، شامل ناموفق‌ها و فایل‌های حذف‌شده")</p>
+    </div>
+</header>
+
+<div class="filters panel">
+    <label class="field">
+        <span>@L.T("Service", "سرویس")</span>
+        <select @bind="serviceFilter" @bind:after="FilterChanged">
+            <option value="0">@L.T("All", "همه")</option>
+            @foreach (var s in services)
+            {
+                <option value="@s.Id">@s.Name</option>
+            }
+        </select>
+    </label>
+    <label class="field">
+        <span>@L.T("Status", "وضعیت")</span>
+        <select @bind="statusFilter" @bind:after="FilterChanged">
+            <option value="">@L.T("All", "همه")</option>
+            @foreach (var st in Enum.GetValues<RunStatus>())
+            {
+                <option value="@st">@L.Status(st)</option>
+            }
+        </select>
+    </label>
+    <label class="field">
+        <span>@L.T("Trigger", "نوع")</span>
+        <select @bind="triggerFilter" @bind:after="FilterChanged">
+            <option value="">@L.T("All", "همه")</option>
+            @foreach (var t in Enum.GetValues<RunTrigger>())
+            {
+                <option value="@t">@L.Trigger(t)</option>
+            }
+        </select>
+    </label>
+    <div class="filter-summary muted">@L.T($"{total} runs", $"{total} مورد")</div>
+</div>
+
+<section class="panel">
+    <HistoryTable Runs="runs" />
+    @if (pages > 1)
+    {
+        <div class="pager">
+            <button class="btn btn-sm btn-ghost" disabled="@(currentPage <= 1)" @onclick="() => GoAsync(currentPage - 1)">@L.T("Previous", "قبلی")</button>
+            <span class="muted">@L.T($"Page {currentPage} of {pages}", $"صفحه {currentPage} از {pages}")</span>
+            <button class="btn btn-sm btn-ghost" disabled="@(currentPage >= pages)" @onclick="() => GoAsync(currentPage + 1)">@L.T("Next", "بعدی")</button>
+        </div>
+    }
+</section>
+
+@code {
+    private const int PageSize = 50;
+
+    private List<BackupService> services = [];
+    private List<BackupRun> runs = [];
+    private int serviceFilter;
+    private string statusFilter = "";
+    private string triggerFilter = "";
+    private int currentPage = 1, total, pages;
+
+    protected override async Task LoadAsync()
+    {
+        await using var db = await DbFactory.CreateDbContextAsync();
+        services = await db.Services.AsNoTracking().OrderBy(s => s.Name).ToListAsync();
+
+        var q = db.Runs.AsNoTracking().Include(r => r.Service).AsQueryable();
+        if (serviceFilter != 0) q = q.Where(r => r.ServiceId == serviceFilter);
+        if (Enum.TryParse<RunStatus>(statusFilter, out var st)) q = q.Where(r => r.Status == st);
+        if (Enum.TryParse<RunTrigger>(triggerFilter, out var tr)) q = q.Where(r => r.Trigger == tr);
+
+        total = await q.CountAsync();
+        pages = Math.Max(1, (total + PageSize - 1) / PageSize);
+        currentPage = Math.Clamp(currentPage, 1, pages);
+        runs = await q.OrderByDescending(r => r.Id).Skip((currentPage - 1) * PageSize).Take(PageSize).ToListAsync();
+    }
+
+    private Task FilterChanged()
+    {
+        currentPage = 1;
+        return LoadAsync();
+    }
+
+    private Task GoAsync(int p)
+    {
+        currentPage = p;
+        return LoadAsync();
+    }
+}

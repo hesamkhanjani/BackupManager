@@ -1,0 +1,205 @@
+﻿@page "/"
+@inherits LivePage
+
+<PageTitle>@L.T("Dashboard", "داشبورد") · Backup Manager</PageTitle>
+
+<header class="page-head">
+    <div>
+        <h1>@L.T("Dashboard", "داشبورد")</h1>
+        <p class="muted">@L.T("Status of your services and latest backups", "وضعیت سرویس‌ها و آخرین بکاپ‌ها")</p>
+    </div>
+    <div class="page-actions">
+        <a class="btn btn-primary" href="services/new"><Icon Name="plus" /> @L.T("New service", "سرویس جدید")</a>
+    </div>
+</header>
+
+<Notice @bind-Text="NoticeText" Error="NoticeError" />
+
+@if (PgTools.Status.Source == PgToolSource.None && services.Any(s => s.Type == ServiceType.Postgres && string.IsNullOrWhiteSpace(s.ToolPath)))
+{
+    <div class="notice notice-err" role="alert">
+        <Icon Name="alert" />
+        <span>@L.T("PostgreSQL backups cannot run:", "بکاپ PostgreSQL ممکن نیست:") @PgTools.Status.Message</span>
+    </div>
+}
+
+<section class="stats">
+    <div class="stat">
+        <div class="stat-top">@L.T("Services", "سرویس‌ها") <span class="stat-icon"><Icon Name="server" /></span></div>
+        <span class="stat-value">@services.Count</span>
+        <span class="stat-sub">@L.T($"{services.Count(s => s.Enabled)} enabled", $"{services.Count(s => s.Enabled)} فعال")</span>
+    </div>
+    <div class="stat">
+        <div class="stat-top">@L.T("Stored backups", "بکاپ‌های موجود") <span class="stat-icon ok"><Icon Name="archive" /></span></div>
+        <span class="stat-value">@stats.Values.Sum(s => s.Count)</span>
+        <span class="stat-sub">@Fmt.Size(stats.Values.Sum(s => s.Bytes))</span>
+    </div>
+    <div class="stat">
+        <div class="stat-top">@L.T("Failed in last 24h", "ناموفق در ۲۴ ساعت اخیر") <span class="stat-icon @(failed24h > 0 ? "err" : "ok")"><Icon Name="alert" /></span></div>
+        <span class="stat-value @(failed24h > 0 ? "text-err" : "")">@failed24h</span>
+        <span class="stat-sub">@L.T($"{Engine.Running.Count} running now", $"{Engine.Running.Count} در حال اجرا")</span>
+    </div>
+    <div class="stat">
+        <div class="stat-top">@L.T("Free disk space", "فضای خالی دیسک") <span class="stat-icon warn"><Icon Name="disk" /></span></div>
+        @if (disk is { } d)
+        {
+            <span class="stat-value">@Fmt.Size(d.Free)</span>
+            <div class="meter"><span style="width:@(100 - d.Free * 100 / Math.Max(d.Total, 1))%"></span></div>
+            <span class="stat-sub" dir="ltr" title="@Storage.Root">@Storage.Root</span>
+        }
+        else
+        {
+            <span class="stat-value">—</span>
+        }
+    </div>
+</section>
+
+@if (services.Count == 0)
+{
+    <div class="empty">
+        <span class="empty-icon"><Icon Name="server" Size="30" /></span>
+        <h2>@L.T("No services yet", "هنوز سرویسی اضافه نشده")</h2>
+        <p>@L.T("Add a database, storage or Linux server to start scheduled backups.", "یک دیتابیس، فضای ذخیره‌سازی یا سرور لینوکس اضافه کنید تا بکاپ زمان‌بندی‌شده شروع شود.")</p>
+        <a class="btn btn-primary" href="services/new"><Icon Name="plus" /> @L.T("Add service", "افزودن سرویس")</a>
+    </div>
+}
+else
+{
+    <div class="section-title"><h2>@L.T("Services", "سرویس‌ها")</h2></div>
+    <section class="cards">
+        @foreach (var s in services)
+        {
+            var job = Engine.GetRunning(s.Id);
+            var stat = stats.GetValueOrDefault(s.Id);
+            var last = lastRuns.GetValueOrDefault(s.Id);
+            <article class="card service-card @(s.Enabled ? "" : "is-disabled")">
+                <div class="card-top">
+                    <span class="type-icon"><Icon Name="@ServiceTypes.Get(s.Type).Icon" /></span>
+                    <div class="grow">
+                        <h3 title="@s.Name">@s.Name</h3>
+                        <div class="card-meta">
+                            <TypeBadge Type="s.Type" />
+                            <span class="mono muted small" dir="ltr">@s.Host:@s.Port</span>
+                            @if (!s.Enabled)
+                            {
+                                <span class="badge badge-muted">@L.T("Disabled", "غیرفعال")</span>
+                            }
+                        </div>
+                    </div>
+                </div>
+
+                @if (job != null)
+                {
+                    <div class="running">
+                        <span class="spinner"></span>
+                        <div>
+                            <div><b>@L.T("Backing up", "در حال بکاپ‌گیری")</b> <span class="muted small">· @L.T($"started {L.Ago(job.StartedAt)}", $"شروع {L.Ago(job.StartedAt)}")</span></div>
+                            <JobProgress Job="job" />
+                        </div>
+                    </div>
+                }
+
+                <dl class="facts">
+                    <div>
+                        <dt>@L.T("Schedule", "زمان‌بندی")</dt>
+                        <dd>@L.T($"Every {s.IntervalHours} h · keep {s.RetentionCount}", $"هر {s.IntervalHours} ساعت · نگهداری {s.RetentionCount}")</dd>
+                    </div>
+                    <div>
+                        <dt>@L.T("Last run", "آخرین اجرا")</dt>
+                        <dd>
+                            @if (last != null)
+                            {
+                                <StatusBadge Status="last.Status" />
+                                <span class="small" title="@Fmt.Gregorian(last.StartedAt)">@L.Ago(last.StartedAt)</span>
+                            }
+                            else
+                            {
+                                <span class="muted">@L.T("Never", "هنوز اجرا نشده")</span>
+                            }
+                        </dd>
+                    </div>
+                    <div>
+                        <dt>@L.T("Next backup", "بکاپ بعدی")</dt>
+                        <dd>
+                            @if (s.Enabled && s.NextRunAt is { } next)
+                            {
+                                <span title="@L.Date(next)">@L.In(next)</span>
+                            }
+                            else
+                            {
+                                <span class="muted">—</span>
+                            }
+                        </dd>
+                    </div>
+                    <div>
+                        <dt>@L.T("Stored", "فایل‌های موجود")</dt>
+                        <dd>@L.T((stat?.Count ?? 0) == 1 ? "1 file" : $"{stat?.Count ?? 0} files", $"{stat?.Count ?? 0} فایل") · @Fmt.Size(stat?.Bytes ?? 0)</dd>
+                    </div>
+                </dl>
+
+                @if (last is { Status: RunStatus.Failed })
+                {
+                    <div class="error-line" dir="auto" title="@last.Message">@last.Message</div>
+                }
+
+                <div class="card-actions">
+                    @if (job != null)
+                    {
+                        <button class="btn btn-sm btn-danger-ghost" @onclick="() => CancelBackupAsync(s)"><Icon Name="stop" Size="15" /> @L.T("Cancel", "لغو")</button>
+                    }
+                    else
+                    {
+                        <button class="btn btn-sm btn-primary" @onclick="() => StartBackupAsync(s)"><Icon Name="play" Size="15" /> @L.T("Back up now", "بکاپ الان")</button>
+                    }
+                    <a class="btn btn-sm btn-ghost" href="backups?service=@s.Id"><Icon Name="archive" Size="15" /> @L.T("Backups", "بکاپ‌ها")</a>
+                    <a class="btn btn-sm btn-ghost" href="services/@s.Id"><Icon Name="edit" Size="15" /> @L.T("Edit", "ویرایش")</a>
+                </div>
+            </article>
+        }
+    </section>
+
+    <section class="panel">
+        <div class="panel-head">
+            <h2>@L.T("Recent activity", "آخرین فعالیت‌ها")</h2>
+            <a href="history">@L.T("View all history", "همه تاریخچه")</a>
+        </div>
+        <HistoryTable Runs="recent" Compact="true" />
+    </section>
+}
+
+@code {
+    private List<BackupService> services = [];
+    private Dictionary<int, ServiceStat> stats = [];
+    private Dictionary<int, BackupRun> lastRuns = [];
+    private List<BackupRun> recent = [];
+    private int failed24h;
+    private (long Free, long Total)? disk;
+
+    private sealed record ServiceStat(int Count, long Bytes, DateTime? LastSuccess);
+
+    protected override async Task LoadAsync()
+    {
+        await using var db = await DbFactory.CreateDbContextAsync();
+        services = await db.Services.AsNoTracking().OrderBy(s => s.Name).ToListAsync();
+
+        var available = await db.Runs.AsNoTracking()
+            .Where(r => r.Status == RunStatus.Success && !r.FileDeleted)
+            .Select(r => new { r.ServiceId, r.SizeBytes, r.StartedAt, r.Trigger })
+            .ToListAsync();
+        stats = available.GroupBy(r => r.ServiceId).ToDictionary(
+            g => g.Key,
+            g => new ServiceStat(g.Count(), g.Sum(r => r.SizeBytes ?? 0),
+                g.Where(r => r.Trigger != RunTrigger.Upload).Max(r => (DateTime?)r.StartedAt)));
+
+        var lastIds = await db.Runs.Where(r => r.Trigger != RunTrigger.Upload)
+            .GroupBy(r => r.ServiceId).Select(g => g.Max(r => r.Id)).ToListAsync();
+        lastRuns = await db.Runs.AsNoTracking().Where(r => lastIds.Contains(r.Id)).ToDictionaryAsync(r => r.ServiceId);
+
+        recent = await db.Runs.AsNoTracking().Include(r => r.Service)
+            .OrderByDescending(r => r.Id).Take(8).ToListAsync();
+
+        var since = DateTime.UtcNow.AddHours(-24);
+        failed24h = await db.Runs.CountAsync(r => r.Status == RunStatus.Failed && r.StartedAt >= since);
+        disk = Storage.DiskSpace();
+    }
+}

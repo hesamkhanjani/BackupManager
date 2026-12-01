@@ -1,0 +1,15 @@
+bin/
+obj/
+dist/
+data/
+*.db
+*.db-shm
+*.db-wal
+*.user
+.vs/
+.vscode/
+.idea/
+TestResults/
+graphify-out/
+tools/pgclient/.cache/
+.env

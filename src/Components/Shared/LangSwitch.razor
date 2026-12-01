@@ -1,0 +1,21 @@
+@implements IDisposable
+@inject NavigationManager Nav
+
+<div class="lang-switch" role="group" aria-label="Language">
+    <a href="@Link("en")" data-enhance-nav="false" target="_top" class="@(L.IsFa ? "" : "active")">EN</a>
+    <a href="@Link("fa")" data-enhance-nav="false" target="_top" class="@(L.IsFa ? "active" : "")">فا</a>
+</div>
+
+@code {
+    [CascadingParameter] private Loc L { get; set; } = default!;
+
+    protected override void OnInitialized() => Nav.LocationChanged += OnLocationChanged;
+
+    private void OnLocationChanged(object? sender, Microsoft.AspNetCore.Components.Routing.LocationChangedEventArgs e) =>
+        _ = InvokeAsync(StateHasChanged);
+
+    private string Link(string code) =>
+        $"lang/{code}?returnUrl={Uri.EscapeDataString("/" + Nav.ToBaseRelativePath(Nav.Uri))}";
+
+    public void Dispose() => Nav.LocationChanged -= OnLocationChanged;
+}

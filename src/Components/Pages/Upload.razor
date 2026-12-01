@@ -1,0 +1,187 @@
+@page "/upload"
+@inherits LivePage
+
+<PageTitle>@L.T("Upload", "آپلود دستی") · Backup Manager</PageTitle>
+
+<header class="page-head">
+    <div>
+        <h1>@L.T("Upload a backup", "آپلود دستی بکاپ")</h1>
+        <p class="muted">@L.T("Add a backup file from your computer to one of the services.", "یک فایل بکاپ را از سیستم خودتان به یکی از سرویس‌ها اضافه کنید.")</p>
+    </div>
+</header>
+
+<Notice @bind-Text="NoticeText" Error="NoticeError" />
+
+@if (services.Count == 0)
+{
+    <div class="empty">
+        <span class="empty-icon"><Icon Name="upload" Size="30" /></span>
+        <h2>@L.T("Create a service first", "ابتدا یک سرویس بسازید")</h2>
+        <a class="btn btn-primary" href="services/new"><Icon Name="plus" /> @L.T("Add service", "افزودن سرویس")</a>
+    </div>
+}
+else
+{
+    <section class="panel form-section upload-panel">
+        <label class="field">
+            <span>@L.T("Target service", "سرویس مقصد") *</span>
+            <select @bind="selectedService" disabled="@uploading">
+                @foreach (var s in services)
+                {
+                    <option value="@s.Id">@s.Name (@Fmt.Label(s.Type))</option>
+                }
+            </select>
+        </label>
+
+        <label class="dropzone @(file != null ? "has-file" : "")">
+            <input id="bm-upload-file" type="file" disabled="@uploading" @onchange="FileChangedAsync" />
+            <Icon Name="upload" Size="32" />
+            @if (file != null)
+            {
+                <b dir="ltr">@file.Name</b>
+                <span class="muted">@Fmt.Size(file.Size)</span>
+            }
+            else
+            {
+                <b>@L.T("Choose a file or drop it here", "فایل را انتخاب کنید یا اینجا رها کنید")</b>
+                <span class="muted">.sql.gz, .tar.gz, .bak, .rdb …</span>
+            }
+        </label>
+
+        <label class="field">
+            <span>@L.T("Note", "توضیح")</span>
+            <input type="text" @bind="note" placeholder="@L.T("e.g. before the migration", "مثلاً: بکاپ قبل از migration")" disabled="@uploading" />
+        </label>
+
+        @if (uploading)
+        {
+            <div class="progress">
+                <div class="progress-bar" style="width:@percent%"></div>
+            </div>
+            <div class="muted small">@Fmt.Size(sent) / @Fmt.Size(totalBytes) · @percent%</div>
+        }
+
+        <div class="form-actions">
+            @if (uploading)
+            {
+                <button class="btn btn-danger-ghost" @onclick="AbortAsync"><Icon Name="stop" /> @L.T("Stop", "توقف")</button>
+            }
+            else
+            {
+                <button class="btn btn-primary" disabled="@(file is null)" @onclick="UploadAsync"><Icon Name="upload" /> @L.T("Upload", "آپلود")</button>
+            }
+        </div>
+        <p class="hint">@L.T("Uploaded backups are never removed by retention; delete them by hand.", "بکاپ‌های آپلودی شامل حذف خودکار نمی‌شوند و فقط دستی حذف می‌شوند.")</p>
+    </section>
+
+    @if (recentUploads.Count > 0)
+    {
+        <section class="panel">
+            <div class="panel-head"><h2>@L.T("Recent uploads", "آخرین آپلودها")</h2></div>
+            <HistoryTable Runs="recentUploads" Compact="true" />
+        </section>
+    }
+}
+
+@code {
+    [SupplyParameterFromQuery(Name = "service")] public int? ServiceQuery { get; set; }
+
+    private List<BackupService> services = [];
+    private List<BackupRun> recentUploads = [];
+    private int selectedService;
+    private string? note;
+    private SelectedFile? file;
+    private bool uploading;
+    private long sent, totalBytes;
+    private int percent;
+    private DotNetObjectReference<Upload>? selfRef;
+
+    private sealed record SelectedFile(string Name, long Size);
+
+    protected override async Task LoadAsync()
+    {
+        await using var db = await DbFactory.CreateDbContextAsync();
+        services = await db.Services.AsNoTracking().OrderBy(s => s.Name).ToListAsync();
+        recentUploads = await db.Runs.AsNoTracking().Include(r => r.Service)
+            .Where(r => r.Trigger == RunTrigger.Upload)
+            .OrderByDescending(r => r.Id).Take(10).ToListAsync();
+        if (services.All(s => s.Id != selectedService))
+            selectedService = services.FirstOrDefault(s => s.Id == ServiceQuery)?.Id ?? services.FirstOrDefault()?.Id ?? 0;
+    }
+
+    private async Task FileChangedAsync(ChangeEventArgs _)
+    {
+        file = await JS.InvokeAsync<SelectedFile?>("bm.fileInfo", "bm-upload-file");
+    }
+
+    private async Task UploadAsync()
+    {
+        if (file is null || selectedService == 0) return;
+        selfRef ??= DotNetObjectReference.Create(this);
+        uploading = true;
+        sent = 0;
+        totalBytes = file.Size;
+        percent = 0;
+        var started = await JS.InvokeAsync<bool>("bm.upload", selectedService, "bm-upload-file", note ?? "", selfRef);
+        if (!started)
+        {
+            uploading = false;
+            Fail(L.T("No file selected", "فایلی انتخاب نشده"));
+        }
+    }
+
+    private async Task AbortAsync() => await JS.InvokeVoidAsync("bm.abortUpload");
+
+    [JSInvokable]
+    public Task OnUploadProgress(long loaded, long total) => InvokeAsync(() =>
+    {
+        sent = loaded;
+        totalBytes = total;
+        percent = total > 0 ? (int)(loaded * 100 / total) : 0;
+        StateHasChanged();
+    });
+
+    [JSInvokable]
+    public Task OnUploadDone(int status, string body) => InvokeAsync(async () =>
+    {
+        uploading = false;
+        if (status is >= 200 and < 300)
+        {
+            var service = services.FirstOrDefault(s => s.Id == selectedService);
+            Ok(L.T($"File saved for \"{service?.Name}\"", $"فایل با موفقیت برای «{service?.Name}» ذخیره شد"));
+            file = null;
+            note = null;
+            await JS.InvokeVoidAsync("bm.clearFile", "bm-upload-file");
+        }
+        else
+        {
+            Fail(status switch
+            {
+                0 => L.T("Upload interrupted", "آپلود قطع شد"),
+                401 => L.T("Your session expired; sign in again", "نشست شما منقضی شده؛ دوباره وارد شوید"),
+                413 => L.T("The file is larger than the server (or reverse proxy) allows", "فایل از حد مجاز سرور (یا reverse proxy) بزرگ‌تر است"),
+                _ => ErrorFrom(body) ?? L.T($"Upload failed (HTTP {status})", $"آپلود ناموفق بود (HTTP {status})"),
+            });
+        }
+        StateHasChanged();
+    });
+
+    private static string? ErrorFrom(string body)
+    {
+        try
+        {
+            using var doc = System.Text.Json.JsonDocument.Parse(body);
+            return doc.RootElement.TryGetProperty("error", out var e) ? e.GetString() : null;
+        }
+        catch (System.Text.Json.JsonException)
+        {
+            return null;
+        }
+    }
+
+    public override void Dispose()
+    {
+        base.Dispose();
+        selfRef?.Dispose();
+    }
+}

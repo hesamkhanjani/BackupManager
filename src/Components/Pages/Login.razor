@@ -1,0 +1,92 @@
+@page "/login"
+@layout EmptyLayout
+@attribute [AllowAnonymous]
+@attribute [ExcludeFromInteractiveRouting]
+@using System.Security.Claims
+@using Microsoft.AspNetCore.Authentication
+@using Microsoft.AspNetCore.Authentication.Cookies
+@using Microsoft.Extensions.Options
+@inject IOptionsSnapshot<AuthOptions> AuthOptions
+@inject NavigationManager Nav
+@inject ILogger<Login> Log
+
+<PageTitle>@L.T("Sign in", "ورود") · Backup Manager</PageTitle>
+
+<div class="login-page">
+    <div class="login-top"><ThemeToggle /><LangSwitch /></div>
+    <div class="login-card">
+        <div class="login-head">
+            <span class="brand-logo"><Icon Name="shield" Size="26" /></span>
+            <h1>Backup Manager</h1>
+            <p class="muted">@L.T("Sign in to continue", "برای ادامه وارد شوید")</p>
+        </div>
+
+        @if (error != null)
+        {
+            <div class="notice notice-err"><Icon Name="alert" /><span>@error</span></div>
+        }
+
+        <EditForm Model="Input" method="post" OnSubmit="LoginAsync" FormName="login">
+            <label class="field">
+                <span>@L.T("Username", "نام کاربری")</span>
+                <InputText @bind-Value="Input!.Username" autocomplete="username" dir="ltr" autofocus required />
+            </label>
+            <label class="field">
+                <span>@L.T("Password", "رمز عبور")</span>
+                <InputText type="password" @bind-Value="Input!.Password" autocomplete="current-password" dir="ltr" required />
+            </label>
+            <button type="submit" class="btn btn-primary btn-block">@L.T("Sign in", "ورود")</button>
+        </EditForm>
+
+    </div>
+</div>
+
+@code {
+    [CascadingParameter] private Loc L { get; set; } = default!;
+    [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
+
+    [SupplyParameterFromForm] private LoginModel? Input { get; set; }
+
+    [SupplyParameterFromQuery] private string? ReturnUrl { get; set; }
+
+    private string? error;
+
+    protected override void OnInitialized()
+    {
+        Input ??= new LoginModel();
+        if (HttpMethods.IsGet(HttpContext.Request.Method) && HttpContext.User.Identity?.IsAuthenticated == true)
+            Nav.NavigateTo(SafeReturnUrl());
+    }
+
+    private async Task LoginAsync()
+    {
+        var options = AuthOptions.Value;
+        var input = Input!;
+        var ok = options.Check(input.Username, input.Password);
+        if (!ok)
+        {
+            Log.LogWarning("Failed login for {User} from {Ip}", input.Username, HttpContext.Connection.RemoteIpAddress);
+            await Task.Delay(800);
+            input.Password = "";
+            error = L.T("Wrong username or password", "نام کاربری یا رمز عبور اشتباه است");
+            return;
+        }
+
+        var identity = new ClaimsIdentity(
+            [new Claim(ClaimTypes.Name, options.Username)],
+            CookieAuthenticationDefaults.AuthenticationScheme);
+        await HttpContext.SignInAsync(CookieAuthenticationDefaults.AuthenticationScheme, new ClaimsPrincipal(identity));
+        Nav.NavigateTo(SafeReturnUrl(), forceLoad: true);
+    }
+
+    private string SafeReturnUrl() =>
+        ReturnUrl is { Length: > 1 } url && url.StartsWith('/') && !url.StartsWith("//") && !url.StartsWith("/login")
+            ? url
+            : "/";
+
+    private sealed class LoginModel
+    {
+        public string Username { get; set; } = "";
+        public string Password { get; set; } = "";
+    }
+}

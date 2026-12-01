@@ -1,0 +1,540 @@
+@page "/services/new"
+@page "/services/{Id:int}"
+@inject IDbContextFactory<AppDbContext> DbFactory
+@inject SecretProtector Secrets
+@inject BackupEngine Engine
+@inject NavigationManager Nav
+
+<PageTitle>@(IsNew ? L.T("New service", "سرویس جدید") : L.T("Edit service", "ویرایش سرویس")) · Backup Manager</PageTitle>
+
+<header class="page-head">
+    <div>
+        <h1>@(IsNew ? L.T("New service", "سرویس جدید") : L.T($"Edit \"{originalName}\"", $"ویرایش «{originalName}»"))</h1>
+        <p class="muted">@L.TypeDescription(form.Type)</p>
+    </div>
+    <div class="page-actions">
+        <a class="btn btn-ghost" href="services">@L.T("Back", "بازگشت")</a>
+    </div>
+</header>
+
+@if (notFound)
+{
+    <div class="notice notice-err"><Icon Name="alert" /><span>@L.T("Service not found.", "سرویس پیدا نشد.")</span></div>
+}
+else
+{
+    <Notice @bind-Text="noticeText" Error="noticeError" />
+
+    <EditForm Model="form" OnSubmit="SaveAsync" class="form-layout">
+
+        <section class="panel form-section">
+            <h2><span class="step">1</span> @L.T("Service type", "نوع سرویس")</h2>
+            <div class="type-grid">
+                @foreach (var t in ServiceTypes.All)
+                {
+                    <button type="button" class="type-option @(form.Type == t.Type ? "selected" : "")" disabled="@(!IsNew)" @onclick="() => SelectType(t.Type)">
+                        <span class="type-icon"><Icon Name="@t.Icon" Size="17" /></span>
+                        <span>
+                            <b>@t.Name</b>
+                            <small>@L.T(t.English, t.Persian)</small>
+                        </span>
+                    </button>
+                }
+            </div>
+        </section>
+
+        <section class="panel form-section">
+            <h2><span class="step">2</span> @L.T("Details", "مشخصات")</h2>
+            <div class="row">
+                <label class="field">
+                    <span>@L.T("Name", "نام") *</span>
+                    <InputText @bind-Value="form.Name" placeholder="@($"{ServiceTypes.Get(form.Type).Name.Split(' ')[0].ToLowerInvariant()}-production")" />
+                </label>
+                <label class="field">
+                    <span>@L.T("Description", "توضیحات")</span>
+                    <InputText @bind-Value="form.Description" placeholder="@L.T("Optional", "اختیاری")" />
+                </label>
+            </div>
+        </section>
+
+        <section class="panel form-section">
+            <h2><span class="step">3</span> @L.T("Connection", "اتصال")</h2>
+            <div class="row host-row">
+                <label class="field">
+                    <span>@L.T("Host or IP", "هاست یا IP") *</span>
+                    <InputText @bind-Value="form.Host" dir="ltr" placeholder="10.0.0.12" />
+                </label>
+                <label class="field">
+                    <span>@L.T("Port", "پورت") *</span>
+                    <InputNumber @bind-Value="form.Port" dir="ltr" />
+                </label>
+            </div>
+            <div class="row">
+                <label class="field">
+                    <span>@UserLabel @(UserRequired ? "*" : "")</span>
+                    <InputText @bind-Value="form.Username" dir="ltr" autocomplete="off" placeholder="@ServiceTypes.Get(form.Type).DefaultUser" />
+                    @if (UserHint != null)
+                    {
+                        <small class="hint">@UserHint</small>
+                    }
+                </label>
+                @if (form.Type != ServiceType.Linux)
+                {
+                    <label class="field">
+                        <span>@SecretLabel</span>
+                        <InputText type="password" @bind-Value="form.Password" dir="ltr" autocomplete="new-password" placeholder="@(IsNew ? "" : L.T("Leave empty to keep", "خالی = بدون تغییر"))" />
+                    </label>
+                }
+            </div>
+            @if (form.Type == ServiceType.Linux)
+            {
+                <label class="field">
+                    <span>@SecretLabel</span>
+                    <InputTextArea @bind-Value="form.Password" dir="ltr" autocomplete="off" placeholder="@(IsNew ? "-----BEGIN OPENSSH PRIVATE KEY-----" : L.T("Leave empty to keep", "خالی = بدون تغییر"))" />
+                    <small class="hint">@L.T("Enter the SSH password, or paste a private key (PEM / OpenSSH).", "رمز SSH را وارد کنید یا کلید خصوصی (PEM / OpenSSH) را قرار دهید.")</small>
+                </label>
+            }
+            @if (DatabaseLabel != null)
+            {
+                <label class="field">
+                    <span>@DatabaseLabel</span>
+                    <InputText @bind-Value="form.Database" dir="ltr" placeholder="@DatabasePlaceholder" />
+                    @if (DatabaseHint != null)
+                    {
+                        <small class="hint">@DatabaseHint</small>
+                    }
+                </label>
+            }
+            @if (ItemsLabel != null)
+            {
+                <label class="field">
+                    <span>@ItemsLabel</span>
+                    <InputText @bind-Value="form.Items" dir="ltr" placeholder="@ItemsPlaceholder" />
+                    <small class="hint">@ItemsHint</small>
+                </label>
+            }
+            @if (FolderLabel != null)
+            {
+                <label class="field">
+                    <span>@FolderLabel</span>
+                    <InputText @bind-Value="form.ServerFolder" dir="ltr" placeholder="@FolderPlaceholder" />
+                    <small class="hint">@FolderHint</small>
+                </label>
+            }
+            @if (SslLabel != null)
+            {
+                <label class="field check">
+                    <InputCheckbox @bind-Value="form.UseSsl" />
+                    <span>@SslLabel</span>
+                </label>
+            }
+            @if (ToolNames != null)
+            {
+                <div class="row">
+                    <label class="field">
+                        <span>@L.T($"{ToolNames[0]} path", $"مسیر {ToolNames[0]}")</span>
+                        <InputText @bind-Value="form.ToolPath" dir="ltr" placeholder="@DetectedTool" />
+                        <small class="hint">@L.T("Empty = detect automatically. Now:", "خالی = خودکار. الان:") <bdi dir="ltr">@DetectedTool</bdi>@ToolStatus</small>
+                    </label>
+                    <label class="field">
+                        <span>@L.T("Extra arguments", "آرگومان‌های اضافه")</span>
+                        <InputText @bind-Value="form.ExtraArgs" dir="ltr" placeholder="@ExtraArgsPlaceholder" />
+                    </label>
+                </div>
+            }
+            <div class="test-row">
+                <button type="button" class="btn btn-ghost" disabled="@testing" @onclick="TestAsync">
+                    @if (testing)
+                    {
+                        <span class="spinner spinner-sm"></span>
+                    }
+                    else
+                    {
+                        <Icon Name="plug" />
+                    }
+                    @L.T("Test connection", "تست اتصال")
+                </button>
+                @if (testResult != null)
+                {
+                    <span class="test-result @(testOk ? "text-ok" : "text-err")" dir="auto">@testResult</span>
+                }
+            </div>
+        </section>
+
+        <section class="panel form-section">
+            <h2><span class="step">4</span> @L.T("Schedule and retention", "زمان‌بندی و نگهداری")</h2>
+            <div class="row">
+                <label class="field">
+                    <span>@L.T("Back up every (hours)", "بکاپ هر چند ساعت") *</span>
+                    <InputNumber @bind-Value="form.IntervalHours" dir="ltr" />
+                </label>
+                <label class="field">
+                    <span>@L.T("Backups to keep", "تعداد نسخه‌های نگهداری") *</span>
+                    <InputNumber @bind-Value="form.RetentionCount" dir="ltr" />
+                    <small class="hint">@L.T("Older backups are deleted after each new one. Uploaded files are never deleted automatically.", "با هر بکاپ جدید، قدیمی‌ترین‌ها حذف می‌شوند. فایل‌های آپلودی حذف خودکار نمی‌شوند.")</small>
+                </label>
+            </div>
+            <label class="field check">
+                <InputCheckbox @bind-Value="form.Enabled" />
+                <span>@L.T("Enable scheduled backups", "بکاپ زمان‌بندی‌شده فعال باشد")</span>
+            </label>
+            @if (form.Enabled && IsNew)
+            {
+                <label class="field check">
+                    <InputCheckbox @bind-Value="form.RunNow" />
+                    <span>@L.T("Run the first backup right after saving", "بلافاصله پس از ذخیره، اولین بکاپ گرفته شود")</span>
+                </label>
+            }
+        </section>
+
+        <div class="form-actions">
+            <button type="submit" class="btn btn-primary" disabled="@saving"><Icon Name="check" /> @L.T("Save", "ذخیره")</button>
+            <a class="btn btn-ghost" href="services">@L.T("Cancel", "انصراف")</a>
+        </div>
+    </EditForm>
+}
+
+@code {
+    [CascadingParameter] private Loc L { get; set; } = default!;
+    [Parameter] public int? Id { get; set; }
+
+    private bool IsNew => Id is null;
+    private ServiceType T => form.Type;
+
+    private ServiceForm form = new();
+    private string? originalName;
+    private bool notFound, saving, testing, testOk;
+    private string? testResult, noticeText;
+    private bool noticeError;
+
+    private bool UserRequired => T is not (ServiceType.Redis or ServiceType.MongoDb);
+
+    private string UserLabel => T == ServiceType.MinIO ? L.T("Access key", "Access Key") : L.T("Username", "نام کاربری");
+
+    private string? UserHint => T switch
+    {
+        ServiceType.Postgres => L.T("A superuser, so every database and role can be read.", "یک superuser تا همه دیتابیس‌ها و نقش‌ها خوانده شوند."),
+        ServiceType.SqlServer => L.T("Needs sysadmin (BACKUP DATABASE and bulk read of the .bak file).", "نیاز به sysadmin دارد (BACKUP DATABASE و خواندن فایل .bak)."),
+        ServiceType.Oracle => L.T("Needs the DATAPUMP_EXP_FULL_DATABASE role.", "نیاز به نقش DATAPUMP_EXP_FULL_DATABASE دارد."),
+        ServiceType.Redis => L.T("Optional. Only for Redis 6+ ACL users.", "اختیاری. فقط برای کاربران ACL در Redis 6 به بالا."),
+        ServiceType.MongoDb => L.T("Optional when authentication is disabled.", "اگر احراز هویت غیرفعال است، اختیاری است."),
+        ServiceType.Linux => L.T("Users other than root need passwordless sudo to read every file.", "کاربر غیر root برای خواندن همه فایل‌ها به sudo بدون رمز نیاز دارد."),
+        _ => null,
+    };
+
+    private string SecretLabel => T switch
+    {
+        ServiceType.MinIO => L.T("Secret key", "Secret Key"),
+        ServiceType.Linux => L.T("Password or private key", "رمز عبور یا کلید خصوصی"),
+        _ => L.T("Password", "رمز عبور"),
+    };
+
+    private string? DatabaseLabel => T switch
+    {
+        ServiceType.Postgres => L.T("Initial database", "دیتابیس اتصال اولیه"),
+        ServiceType.MongoDb => L.T("Authentication database", "دیتابیس احراز هویت"),
+        ServiceType.Oracle => L.T("Service name *", "نام سرویس (Service Name) *"),
+        _ => null,
+    };
+
+    private string? DatabasePlaceholder => T switch
+    {
+        ServiceType.Postgres => "postgres",
+        ServiceType.MongoDb => "admin",
+        ServiceType.Oracle => "ORCLPDB1",
+        _ => null,
+    };
+
+    private string? DatabaseHint => T == ServiceType.Postgres
+        ? L.T("Optional. Every database is backed up anyway.", "اختیاری. همه دیتابیس‌ها در هر صورت بکاپ گرفته می‌شوند.")
+        : null;
+
+    private string? ItemsLabel => T switch
+    {
+        ServiceType.MinIO => L.T("Buckets", "باکت‌ها"),
+        ServiceType.Oracle => L.T("Schemas", "اسکیماها"),
+        ServiceType.Linux => L.T("Paths", "مسیرها"),
+        ServiceType.MySql or ServiceType.MariaDb or ServiceType.MongoDb or ServiceType.SqlServer => L.T("Databases", "دیتابیس‌ها"),
+        _ => null,
+    };
+
+    private string? ItemsPlaceholder => T switch
+    {
+        ServiceType.MinIO => "bucket-1, bucket-2",
+        ServiceType.Oracle => "HR, SALES",
+        ServiceType.Linux => "/etc, /home, /var/www",
+        _ => "db1, db2",
+    };
+
+    private string ItemsHint => T switch
+    {
+        ServiceType.MinIO => L.T("Empty = every bucket the server lists. Separate names with commas.", "خالی = همه باکت‌هایی که سرور فهرست می‌کند. نام‌ها را با کاما جدا کنید."),
+        ServiceType.Oracle => L.T("Empty = full database export.", "خالی = خروجی کامل دیتابیس."),
+        ServiceType.Linux => L.T("Absolute paths, separated by commas or new lines (spaces in a path are fine). Empty = the whole file system (/), without /proc, /sys, /dev, /run, /tmp, /mnt and /media.", "مسیرهای کامل، جدا با کاما یا خط جدید (فاصله داخل مسیر مشکلی ندارد). خالی = کل فایل‌سیستم (/)، بدون /proc، /sys، /dev، /run، /tmp، /mnt و /media."),
+        _ => L.T("Empty = all databases. Separate names with commas.", "خالی = همه دیتابیس‌ها. نام‌ها را با کاما جدا کنید."),
+    };
+
+    private string? FolderLabel => T switch
+    {
+        ServiceType.SqlServer => L.T("Backup folder on the server", "پوشه بکاپ روی سرور"),
+        ServiceType.Oracle => L.T("Directory object", "Directory Object"),
+        _ => null,
+    };
+
+    private string? FolderPlaceholder => T == ServiceType.SqlServer ? @"C:\Program Files\Microsoft SQL Server\MSSQL16.MSSQLSERVER\MSSQL\Backup" : "DATA_PUMP_DIR";
+
+    private string FolderHint => T == ServiceType.SqlServer
+        ? L.T("Empty = the instance default. The .bak file is written there for a moment, copied here and deleted.", "خالی = پوشه پیش‌فرض instance. فایل .bak موقتاً آنجا ساخته، به اینجا کپی و سپس حذف می‌شود.")
+        : L.T("Empty = DATA_PUMP_DIR. The dump file is written there for a moment, copied here and deleted.", "خالی = DATA_PUMP_DIR. فایل dump موقتاً آنجا ساخته، به اینجا کپی و سپس حذف می‌شود.");
+
+    private string? SslLabel => T switch
+    {
+        ServiceType.MinIO => L.T("Use HTTPS", "استفاده از HTTPS"),
+        ServiceType.MongoDb or ServiceType.Redis => L.T("Use TLS", "استفاده از TLS"),
+        ServiceType.SqlServer => L.T("Require encryption", "رمزنگاری اجباری"),
+        _ => null,
+    };
+
+    private string[]? ToolNames => T switch
+    {
+        ServiceType.Postgres => ["pg_dumpall"],
+        ServiceType.MySql => ["mysqldump", "mariadb-dump"],
+        ServiceType.MariaDb => ["mariadb-dump", "mysqldump"],
+        ServiceType.MongoDb => ["mongodump"],
+        _ => null,
+    };
+
+    private string DetectedTool => T == ServiceType.Postgres ? PgTools.Resolve(null) : Cli.Find(null, ToolNames!);
+
+    private string ToolStatus => T == ServiceType.Postgres ? $" ({PgTools.Status.Message})" : "";
+
+    private string ExtraArgsPlaceholder => T switch
+    {
+        ServiceType.Postgres => "--clean --if-exists",
+        ServiceType.MongoDb => "--oplog",
+        _ => "--column-statistics=0",
+    };
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (IsNew)
+        {
+            form = new ServiceForm();
+            return;
+        }
+        await using var db = await DbFactory.CreateDbContextAsync();
+        var s = await db.Services.AsNoTracking().SingleOrDefaultAsync(x => x.Id == Id);
+        if (s is null)
+        {
+            notFound = true;
+            return;
+        }
+        originalName = s.Name;
+        form = ServiceForm.From(s);
+    }
+
+    private void SelectType(ServiceType type)
+    {
+        if (!IsNew || form.Type == type) return;
+        var oldDefaults = ServiceTypes.Get(form.Type);
+        var info = ServiceTypes.Get(type);
+        form.Type = type;
+        form.Port = info.DefaultPort;
+        if (string.IsNullOrWhiteSpace(form.Username) || form.Username == oldDefaults.DefaultUser) form.Username = info.DefaultUser;
+        form.Database = null;
+        form.Items = null;
+        form.ServerFolder = null;
+        form.ToolPath = null;
+        form.ExtraArgs = null;
+        form.UseSsl = false;
+        testResult = null;
+    }
+
+    private string? Validate()
+    {
+        if (string.IsNullOrWhiteSpace(form.Name))
+            return L.T("Name is required", "نام الزامی است");
+        if (form.Name.Trim().Length > 100)
+            return L.T("Name is too long", "نام بیش از حد طولانی است");
+        if (form.IntervalHours is < 1 or > 24 * 365)
+            return L.T("Backup interval must be at least 1 hour", "فاصله بکاپ باید حداقل ۱ ساعت باشد");
+        if (form.RetentionCount is < 1 or > 1000)
+            return L.T("Keep at least 1 backup", "حداقل ۱ نسخه نگهداری شود");
+        return ValidateConnection();
+    }
+
+    private string? ValidateConnection()
+    {
+        if (string.IsNullOrWhiteSpace(form.Host))
+            return L.T("Host is required", "هاست الزامی است");
+        if (form.Port is < 1 or > 65535)
+            return L.T("Port must be between 1 and 65535", "پورت باید بین ۱ تا ۶۵۵۳۵ باشد");
+        if (UserRequired && string.IsNullOrWhiteSpace(form.Username))
+            return L.T($"{UserLabel} is required", $"{UserLabel} الزامی است");
+        if (T == ServiceType.Oracle && string.IsNullOrWhiteSpace(form.Database))
+            return L.T("Service name is required", "نام سرویس الزامی است");
+        return null;
+    }
+
+    private async Task<string?> SecretForTestAsync()
+    {
+        if (!string.IsNullOrEmpty(form.Password) || IsNew) return form.Password;
+        await using var db = await DbFactory.CreateDbContextAsync();
+        var s = await db.Services.AsNoTracking().SingleAsync(x => x.Id == Id);
+        return Secrets.Unprotect(s.ProtectedPassword);
+    }
+
+    private async Task TestAsync()
+    {
+        if (ValidateConnection() is { } error)
+        {
+            testResult = error;
+            testOk = false;
+            return;
+        }
+        testing = true;
+        testResult = null;
+        try
+        {
+            var probe = new BackupService();
+            form.ApplyTo(probe);
+            testResult = await Engine.TestConnectionAsync(probe, await SecretForTestAsync(), CancellationToken.None);
+            testOk = true;
+        }
+        catch (OperationCanceledException)
+        {
+            testResult = L.T("Timed out after 30 seconds", "زمان اتصال تمام شد (۳۰ ثانیه)");
+            testOk = false;
+        }
+        catch (Exception ex)
+        {
+            testResult = ex.Message;
+            testOk = false;
+        }
+        finally
+        {
+            testing = false;
+        }
+    }
+
+    private async Task SaveAsync()
+    {
+        if (Validate() is { } error)
+        {
+            noticeText = error;
+            noticeError = true;
+            return;
+        }
+        saving = true;
+        try
+        {
+            await using var db = await DbFactory.CreateDbContextAsync();
+            var name = form.Name.Trim();
+            if (await db.Services.AnyAsync(s => s.Name == name && s.Id != (Id ?? 0)))
+            {
+                noticeText = L.T("A service with this name already exists", "سرویسی با همین نام وجود دارد");
+                noticeError = true;
+                return;
+            }
+
+            BackupService entity;
+            if (IsNew)
+            {
+                entity = new BackupService { CreatedAt = DateTime.UtcNow };
+                db.Services.Add(entity);
+            }
+            else
+            {
+                entity = (await db.Services.FindAsync(Id))!;
+            }
+
+            var scheduleChanged = entity.IntervalHours != form.IntervalHours || entity.Enabled != form.Enabled;
+            form.ApplyTo(entity);
+            if (!string.IsNullOrEmpty(form.Password)) entity.ProtectedPassword = Secrets.Protect(form.Password);
+            if (IsNew || scheduleChanged || entity.NextRunAt is null)
+                entity.NextRunAt = DateTime.UtcNow.AddHours(entity.IntervalHours);
+            await db.SaveChangesAsync();
+            if (!IsNew) await Engine.ApplyRetentionAsync(db, entity.Id);
+
+            if (IsNew && form.Enabled && form.RunNow)
+                await Engine.StartAsync(entity.Id, RunTrigger.Manual);
+            Engine.NotifyChanged();
+            Nav.NavigateTo("services");
+        }
+        finally
+        {
+            saving = false;
+        }
+    }
+
+    private sealed class ServiceForm
+    {
+        public string Name { get; set; } = "";
+
+        public string? Description { get; set; }
+        public ServiceType Type { get; set; } = ServiceType.Postgres;
+        public string Host { get; set; } = "";
+        public int Port { get; set; } = 5432;
+
+        public string? Username { get; set; } = "postgres";
+        public string? Password { get; set; }
+        public string? Database { get; set; }
+        public string? Items { get; set; }
+        public string? ServerFolder { get; set; }
+        public bool UseSsl { get; set; }
+        public string? ToolPath { get; set; }
+        public string? ExtraArgs { get; set; }
+        public int IntervalHours { get; set; } = 24;
+        public int RetentionCount { get; set; } = 3;
+
+        public bool Enabled { get; set; } = true;
+        public bool RunNow { get; set; } = true;
+
+        public static ServiceForm From(BackupService s) => new()
+        {
+            Name = s.Name,
+            Description = s.Description,
+            Type = s.Type,
+            Host = s.Host,
+            Port = s.Port,
+            Username = s.Username,
+            Database = s.Database,
+            Items = s.Items,
+            ServerFolder = s.ServerFolder,
+            UseSsl = s.UseSsl,
+            ToolPath = s.ToolPath,
+            ExtraArgs = s.ExtraArgs,
+            IntervalHours = s.IntervalHours,
+            RetentionCount = s.RetentionCount,
+            Enabled = s.Enabled,
+        };
+
+        public void ApplyTo(BackupService s)
+        {
+            var host = Host.Trim();
+            if (host.Contains("://") && Uri.TryCreate(host, UriKind.Absolute, out var uri))
+            {
+                if (uri.Scheme == "https") UseSsl = true;
+                host = uri.Host;
+                if (!uri.IsDefaultPort) Port = uri.Port;
+            }
+            s.Name = Name.Trim();
+            s.Description = Clean(Description);
+            s.Type = Type;
+            s.Host = host;
+            s.Port = Port;
+            s.Username = Username?.Trim() ?? "";
+            s.Database = Clean(Database);
+            s.Items = Clean(Items);
+            s.ServerFolder = Clean(ServerFolder);
+            s.UseSsl = UseSsl;
+            s.ToolPath = Clean(ToolPath);
+            s.ExtraArgs = Clean(ExtraArgs);
+            s.IntervalHours = IntervalHours;
+            s.RetentionCount = RetentionCount;
+            s.Enabled = Enabled;
+        }
+
+        private static string? Clean(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+    }
+}

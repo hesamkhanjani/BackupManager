@@ -1,0 +1,22 @@
+@using System.Globalization
+
+<div class="job-progress @(Compact ? "compact" : "")">
+    <div class="job-progress-head">
+        <b class="job-percent">@(Job.Percent is { } p ? $"{Math.Floor(p):0}%" : "…")</b>
+        @if (Job.Remaining is { TotalSeconds: >= 1 } left)
+        {
+            <span class="muted small">@L.T($"about {Fmt.Duration(left)} left", $"حدود {Fmt.Duration(left)} مانده")</span>
+        }
+    </div>
+    <div class="progress @(Job.Percent is null ? "indeterminate" : "")" role="progressbar"
+         aria-valuemin="0" aria-valuemax="100" aria-valuenow="@(Job.Percent is { } v ? Math.Floor(v).ToString(CultureInfo.InvariantCulture) : null)">
+        <div class="progress-bar" style="@(Job.Percent is { } w ? $"width:{w.ToString("0.#", CultureInfo.InvariantCulture)}%" : null)"></div>
+    </div>
+    <div class="job-progress-text muted small" dir="ltr" title="@Job.Progress">@Job.Progress</div>
+</div>
+
+@code {
+    [CascadingParameter] private Loc L { get; set; } = default!;
+    [Parameter, EditorRequired] public RunningJob Job { get; set; } = default!;
+    [Parameter] public bool Compact { get; set; }
+}

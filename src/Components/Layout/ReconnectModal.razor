@@ -1,0 +1,35 @@
+﻿<script type="module" src="@Assets["Components/Layout/ReconnectModal.razor.js"]"></script>
+
+<dialog id="components-reconnect-modal" data-nosnippet>
+    <div class="components-reconnect-container">
+        <div class="components-rejoining-animation" aria-hidden="true">
+            <div></div>
+            <div></div>
+        </div>
+        <p class="components-reconnect-first-attempt-visible">
+            @L.T("Reconnecting to the server…", "در حال اتصال مجدد به سرور…")
+        </p>
+        <p class="components-reconnect-repeated-attempt-visible">
+            @L.T("Could not reconnect. Trying again in", "اتصال برقرار نشد. تلاش دوباره تا") <span id="components-seconds-to-next-attempt"></span> @L.T("seconds.", "ثانیه دیگر.")
+        </p>
+        <p class="components-reconnect-failed-visible">
+            @L.T("Connection failed. Try again or reload the page.", "اتصال برقرار نشد. دوباره تلاش کنید یا صفحه را بارگذاری مجدد کنید.")
+        </p>
+        <button id="components-reconnect-button" class="components-reconnect-failed-visible">
+            @L.T("Retry", "تلاش دوباره")
+        </button>
+        <p class="components-pause-visible">
+            @L.T("The session was paused by the server.", "نشست توسط سرور متوقف شد.")
+        </p>
+        <p class="components-resume-failed-visible">
+            @L.T("Could not resume the session. Reload the page.", "ادامه نشست ممکن نشد. صفحه را بارگذاری مجدد کنید.")
+        </p>
+        <button id="components-resume-button" class="components-pause-visible components-resume-failed-visible">
+            @L.T("Resume", "ادامه")
+        </button>
+    </div>
+</dialog>
+
+@code {
+    [Parameter, EditorRequired] public Loc L { get; set; } = default!;
+}

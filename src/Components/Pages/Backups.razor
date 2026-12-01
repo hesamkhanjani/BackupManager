@@ -1,0 +1,156 @@
+@page "/backups"
+@inherits LivePage
+
+<PageTitle>@L.T("Backups", "بکاپ‌ها") · Backup Manager</PageTitle>
+
+<header class="page-head">
+    <div>
+        <h1>@L.T("Backups", "بکاپ‌ها")</h1>
+        <p class="muted">@L.T("Backup files of each service, newest first", "فایل‌های بکاپ هر سرویس، از جدید به قدیم")</p>
+    </div>
+    <div class="page-actions">
+        <a class="btn btn-ghost" href="@(ServiceId is { } sid ? $"upload?service={sid}" : "upload")"><Icon Name="upload" /> @L.T("Upload", "آپلود دستی")</a>
+    </div>
+</header>
+
+<Notice @bind-Text="NoticeText" Error="NoticeError" />
+
+@if (services.Count == 0)
+{
+    <div class="empty">
+        <span class="empty-icon"><Icon Name="archive" Size="30" /></span>
+        <h2>@L.T("No services yet", "هنوز سرویسی وجود ندارد")</h2>
+        <a class="btn btn-primary" href="services/new"><Icon Name="plus" /> @L.T("Add service", "افزودن سرویس")</a>
+    </div>
+}
+else
+{
+    <nav class="chips">
+        <a class="chip @(ServiceId is null ? "active" : "")" href="backups">@L.T("All", "همه") <span>@backups.Count</span></a>
+        @foreach (var s in services)
+        {
+            <a class="chip @(ServiceId == s.Id ? "active" : "")" href="backups?service=@s.Id">@s.Name <span>@backups.Count(b => b.ServiceId == s.Id)</span></a>
+        }
+    </nav>
+
+    @foreach (var s in services.Where(s => ServiceId is null || s.Id == ServiceId))
+    {
+        var items = backups.Where(b => b.ServiceId == s.Id).ToList();
+        var job = Engine.GetRunning(s.Id);
+        <section class="panel">
+            <div class="panel-head">
+                <div>
+                    <h2>@s.Name <TypeBadge Type="s.Type" /></h2>
+                    <span class="muted small">
+                        @L.T(items.Count == 1 ? "1 file" : $"{items.Count} files", $"{items.Count} فایل") · @Fmt.Size(items.Sum(b => b.SizeBytes ?? 0)) ·
+                        @L.T($"keep {s.RetentionCount} · every {s.IntervalHours} h", $"نگهداری {s.RetentionCount} · هر {s.IntervalHours} ساعت")
+                    </span>
+                </div>
+                <div class="page-actions">
+                    @if (job != null)
+                    {
+                        <JobProgress Job="job" Compact="true" />
+                    }
+                    else
+                    {
+                        <button class="btn btn-sm btn-primary" @onclick="() => StartBackupAsync(s)"><Icon Name="play" Size="14" /> @L.T("Back up now", "بکاپ الان")</button>
+                    }
+                    <a class="btn btn-sm btn-ghost" href="upload?service=@s.Id"><Icon Name="upload" Size="14" /> @L.T("Upload", "آپلود")</a>
+                </div>
+            </div>
+
+            @if (items.Count == 0)
+            {
+                <p class="muted pad">@L.T("No backups for this service yet.", "بکاپی برای این سرویس موجود نیست.")</p>
+            }
+            else
+            {
+                <div class="table-wrap">
+                    <table class="table">
+                        <thead>
+                            <tr>
+                                <th>@L.T("File", "فایل")</th>
+                                <th>@L.T("Date", "تاریخ")</th>
+                                <th>@L.T("Size", "حجم")</th>
+                                <th>@L.T("Type", "نوع")</th>
+                                <th class="hide-lg">@L.T("Duration", "مدت")</th>
+                                <th class="hide-md">SHA-256</th>
+                                <th></th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @for (var i = 0; i < items.Count; i++)
+                            {
+                                var b = items[i];
+                                var newest = i == 0;
+                                <tr>
+                                    <td class="file-cell">
+                                        <div class="mono file" dir="ltr" title="@(b.OriginalFileName ?? b.FileName)">@b.FileName</div>
+                                        <div class="muted small note" dir="auto" title="@b.Message">@b.Message</div>
+                                    </td>
+                                    <td class="nowrap" title="@Fmt.Gregorian(b.StartedAt)">
+                                        @L.DateSeconds(b.StartedAt)
+                                        <div class="muted small">@L.Ago(b.StartedAt)</div>
+                                    </td>
+                                    <td class="nowrap mono"><b>@Fmt.Size(b.SizeBytes)</b></td>
+                                    <td class="nowrap">
+                                        <span class="badge badge-plain @(b.Trigger == RunTrigger.Upload ? "badge-warn" : "badge-muted")">@L.Trigger(b.Trigger)</span>
+                                        @if (newest)
+                                        {
+                                            <span class="badge badge-ok">@L.T("Latest", "جدیدترین")</span>
+                                        }
+                                    </td>
+                                    <td class="nowrap mono hide-lg">@(b.Trigger == RunTrigger.Upload ? "—" : Fmt.Duration(b.Duration))</td>
+                                    <td class="mono muted small hide-md" dir="ltr" title="@b.Sha256">@(b.Sha256 is { Length: > 12 } sha ? sha[..12] + "…" : b.Sha256)</td>
+                                    <td>
+                                        <div class="actions">
+                                            <a class="btn btn-sm btn-ghost" href="api/backups/@b.Id/download" download><Icon Name="download" Size="14" /> @L.T("Download", "دانلود")</a>
+                                            <button class="btn btn-sm btn-danger-ghost" title="@L.T("Delete", "حذف")" @onclick="() => DeleteAsync(b)"><Icon Name="trash" Size="14" /></button>
+                                        </div>
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+        </section>
+    }
+}
+
+@code {
+    [SupplyParameterFromQuery(Name = "service")] public int? ServiceId { get; set; }
+
+    private List<BackupService> services = [];
+    private List<BackupRun> backups = [];
+
+    protected override async Task LoadAsync()
+    {
+        await using var db = await DbFactory.CreateDbContextAsync();
+        services = await db.Services.AsNoTracking().OrderBy(s => s.Name).ToListAsync();
+        backups = await db.Runs.AsNoTracking()
+            .Where(r => r.Status == RunStatus.Success && !r.FileDeleted && r.FileName != null)
+            .OrderByDescending(r => r.StartedAt)
+            .ToListAsync();
+    }
+
+    private async Task DeleteAsync(BackupRun b)
+    {
+        if (!await ConfirmAsync(L.T($"Delete backup file \"{b.FileName}\"?", $"فایل بکاپ «{b.FileName}» حذف شود؟")))
+            return;
+        await using var db = await DbFactory.CreateDbContextAsync();
+        var run = await db.Runs.FindAsync(b.Id);
+        if (run is null) return;
+        try
+        {
+            Storage.DeleteFile(run, "Deleted manually");
+            await db.SaveChangesAsync();
+            Ok(L.T($"\"{b.FileName}\" deleted", $"«{b.FileName}» حذف شد"));
+        }
+        catch (IOException ex)
+        {
+            Fail(L.T($"Could not delete: {ex.Message}", $"حذف ممکن نشد: {ex.Message}"));
+        }
+        Engine.NotifyChanged();
+    }
+}

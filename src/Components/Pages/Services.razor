@@ -1,0 +1,146 @@
+@page "/services"
+@inherits LivePage
+
+<PageTitle>@L.T("Services", "سرویس‌ها") · Backup Manager</PageTitle>
+
+<header class="page-head">
+    <div>
+        <h1>@L.T("Services", "سرویس‌ها")</h1>
+        <p class="muted">@L.T("Each service is backed up on its own schedule.", "هر سرویس با زمان‌بندی خودش بکاپ گرفته می‌شود.")</p>
+    </div>
+    <div class="page-actions">
+        <a class="btn btn-primary" href="services/new"><Icon Name="plus" /> @L.T("New service", "سرویس جدید")</a>
+    </div>
+</header>
+
+<Notice @bind-Text="NoticeText" Error="NoticeError" />
+
+@if (services.Count == 0)
+{
+    <div class="empty">
+        <span class="empty-icon"><Icon Name="server" Size="30" /></span>
+        <h2>@L.T("No services yet", "هنوز سرویسی تعریف نشده")</h2>
+        <a class="btn btn-primary" href="services/new"><Icon Name="plus" /> @L.T("Add service", "افزودن سرویس")</a>
+    </div>
+}
+else
+{
+    <div class="panel">
+        <div class="table-wrap">
+            <table class="table">
+                <thead>
+                    <tr>
+                        <th>@L.T("Name", "نام")</th>
+                        <th>@L.T("Type", "نوع")</th>
+                        <th class="hide-md">@L.T("Address", "آدرس")</th>
+                        <th class="hide-lg">@L.T("Schedule", "زمان‌بندی")</th>
+                        <th>@L.T("Next backup", "بکاپ بعدی")</th>
+                        <th>@L.T("Status", "وضعیت")</th>
+                        <th></th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var s in services)
+                    {
+                        var job = Engine.GetRunning(s.Id);
+                        <tr>
+                            <td class="nowrap">
+                                <b>@s.Name</b>
+                                @if (!string.IsNullOrWhiteSpace(s.Description))
+                                {
+                                    <div class="muted small">@s.Description</div>
+                                }
+                            </td>
+                            <td><TypeBadge Type="s.Type" /></td>
+                            <td class="mono hide-md" dir="ltr">@s.Host:@s.Port</td>
+                            <td class="nowrap hide-lg">@L.T($"Every {s.IntervalHours} h · keep {s.RetentionCount}", $"هر {s.IntervalHours} ساعت · نگهداری {s.RetentionCount}")</td>
+                            <td class="nowrap">@(s.Enabled ? L.In(s.NextRunAt) : "—")</td>
+                            <td>
+                                @if (job != null)
+                                {
+                                    <JobProgress Job="job" Compact="true" />
+                                }
+                                else if (s.Enabled)
+                                {
+                                    <span class="badge badge-ok">@L.T("Enabled", "فعال")</span>
+                                }
+                                else
+                                {
+                                    <span class="badge badge-muted">@L.T("Disabled", "غیرفعال")</span>
+                                }
+                            </td>
+                            <td>
+                                <div class="actions">
+                                    @if (job != null)
+                                    {
+                                        <button class="btn btn-sm btn-danger-ghost" @onclick="() => CancelBackupAsync(s)"><Icon Name="stop" Size="14" /> @L.T("Cancel", "لغو")</button>
+                                    }
+                                    else
+                                    {
+                                        <button class="btn btn-sm btn-primary" @onclick="() => StartBackupAsync(s)"><Icon Name="play" Size="14" /> @L.T("Back up", "بکاپ")</button>
+                                    }
+                                    <button class="btn btn-sm btn-ghost" title="@(s.Enabled ? L.T("Disable", "غیرفعال کن") : L.T("Enable", "فعال کن"))" @onclick="() => ToggleAsync(s)"><Icon Name="power" Size="14" /></button>
+                                    <a class="btn btn-sm btn-ghost" title="@L.T("Edit", "ویرایش")" href="services/@s.Id"><Icon Name="edit" Size="14" /></a>
+                                    <button class="btn btn-sm btn-danger-ghost" title="@L.T("Delete", "حذف")" disabled="@(job != null)" @onclick="() => DeleteAsync(s)"><Icon Name="trash" Size="14" /></button>
+                                </div>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+}
+
+@code {
+    private List<BackupService> services = [];
+
+    protected override async Task LoadAsync()
+    {
+        await using var db = await DbFactory.CreateDbContextAsync();
+        services = await db.Services.AsNoTracking().OrderBy(s => s.Name).ToListAsync();
+    }
+
+    private async Task ToggleAsync(BackupService s)
+    {
+        await using var db = await DbFactory.CreateDbContextAsync();
+        var entity = await db.Services.FindAsync(s.Id);
+        if (entity is null) return;
+        entity.Enabled = !entity.Enabled;
+        if (entity.Enabled) entity.NextRunAt = DateTime.UtcNow.AddHours(entity.IntervalHours);
+        await db.SaveChangesAsync();
+        Ok(entity.Enabled
+            ? L.T($"\"{s.Name}\" enabled", $"«{s.Name}» فعال شد")
+            : L.T($"\"{s.Name}\" disabled", $"«{s.Name}» غیرفعال شد"));
+        Engine.NotifyChanged();
+    }
+
+    private async Task DeleteAsync(BackupService s)
+    {
+        if (!await ConfirmAsync(L.T(
+                $"Delete \"{s.Name}\" with all of its backup files and history? This cannot be undone.",
+                $"سرویس «{s.Name}» و همه فایل‌های بکاپ و تاریخچه‌اش حذف شود؟ این کار برگشت‌پذیر نیست.")))
+            return;
+        if (Engine.GetRunning(s.Id) != null)
+        {
+            Fail(L.T("Cancel the running backup first", "ابتدا بکاپ در حال اجرا را لغو کنید"));
+            return;
+        }
+        await using var db = await DbFactory.CreateDbContextAsync();
+        var entity = await db.Services.FindAsync(s.Id);
+        if (entity is null) return;
+        try
+        {
+            Storage.DeleteServiceDir(s.Id);
+        }
+        catch (IOException ex)
+        {
+            Fail(L.T($"Could not delete the files: {ex.Message}", $"حذف فایل‌ها ممکن نشد: {ex.Message}"));
+            return;
+        }
+        db.Services.Remove(entity);
+        await db.SaveChangesAsync();
+        Ok(L.T($"\"{s.Name}\" deleted", $"سرویس «{s.Name}» حذف شد"));
+        Engine.NotifyChanged();
+    }
+}

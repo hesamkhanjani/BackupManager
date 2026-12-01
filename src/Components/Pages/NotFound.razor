@@ -1,0 +1,14 @@
+@page "/not-found"
+@layout MainLayout
+
+<PageTitle>@L.T("Not found", "پیدا نشد") · Backup Manager</PageTitle>
+
+<div class="empty">
+    <span class="empty-icon"><Icon Name="alert" Size="30" /></span>
+    <h2>@L.T("Page not found", "صفحه پیدا نشد")</h2>
+    <a class="btn btn-ghost" href="">@L.T("Back to dashboard", "بازگشت به داشبورد")</a>
+</div>
+
+@code {
+    [CascadingParameter] private Loc L { get; set; } = default!;
+}

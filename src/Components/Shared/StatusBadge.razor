@@ -1,0 +1,6 @@
+<span class="badge @Fmt.StatusClass(Status)">@L.Status(Status)</span>
+
+@code {
+    [CascadingParameter] private Loc L { get; set; } = default!;
+    [Parameter] public RunStatus Status { get; set; }
+}

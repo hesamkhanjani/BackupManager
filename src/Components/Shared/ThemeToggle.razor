@@ -1,0 +1,8 @@
+<button type="button" class="theme-toggle" onclick="bm.toggleTheme()" aria-label="@L.T("Toggle light / dark mode", "تغییر حالت روشن / تیره")" title="@L.T("Light / dark", "روشن / تیره")">
+    <span class="theme-icon-dark"><Icon Name="moon" Size="16" /></span>
+    <span class="theme-icon-light"><Icon Name="sun" Size="16" /></span>
+</button>
+
+@code {
+    [CascadingParameter] private Loc L { get; set; } = default!;
+}

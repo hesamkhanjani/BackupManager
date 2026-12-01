@@ -1,0 +1,62 @@
+@inherits LayoutComponentBase
+@inject NavigationManager Nav
+
+<div class="shell">
+    <input type="checkbox" id="nav-toggle" class="nav-toggle" aria-hidden="true" />
+    <label for="nav-toggle" class="scrim" aria-hidden="true"></label>
+
+    <aside class="sidebar">
+        <div class="brand">
+            <span class="brand-logo"><Icon Name="shield" /></span>
+            <div>
+                <b>Backup Manager</b>
+                <small>@L.T("Scheduled backups", "بکاپ زمان‌بندی‌شده")</small>
+            </div>
+        </div>
+        <nav class="nav">
+            <span class="nav-label">@L.T("Overview", "نمای کلی")</span>
+            <NavLink href="" Match="NavLinkMatch.All"><Icon Name="home" /> @L.T("Dashboard", "داشبورد")</NavLink>
+            <NavLink href="services"><Icon Name="server" /> @L.T("Services", "سرویس‌ها")</NavLink>
+            <span class="nav-label">@L.T("Files", "فایل‌ها")</span>
+            <NavLink href="backups"><Icon Name="archive" /> @L.T("Backups", "بکاپ‌ها")</NavLink>
+            <NavLink href="upload"><Icon Name="upload" /> @L.T("Upload", "آپلود دستی")</NavLink>
+            <NavLink href="history"><Icon Name="clock" /> @L.T("History", "تاریخچه")</NavLink>
+        </nav>
+        <div class="sidebar-foot">
+            <AuthorizeView>
+                <div class="who">
+                    <span class="avatar">@(context.User.Identity?.Name?[..1].ToUpperInvariant())</span>
+                    <span>@context.User.Identity?.Name</span>
+                </div>
+            </AuthorizeView>
+            <form action="account/logout" method="post">
+                <AntiforgeryToken />
+                <button type="submit" class="btn btn-ghost btn-block"><Icon Name="logout" /> @L.T("Sign out", "خروج")</button>
+            </form>
+        </div>
+    </aside>
+
+    <div class="main">
+        <header class="topbar">
+            <label for="nav-toggle" class="icon-btn menu-btn" aria-label="@L.T("Menu", "منو")"><Icon Name="menu" /></label>
+            <span class="topbar-title"><span class="brand-logo sm"><Icon Name="shield" Size="16" /></span> Backup Manager</span>
+            <div class="topbar-actions">
+                <ThemeToggle />
+                <LangSwitch />
+            </div>
+        </header>
+        <main class="content">
+            @Body
+        </main>
+    </div>
+</div>
+
+<div id="blazor-error-ui" data-nosnippet>
+    @L.T("An error has occurred.", "خطایی رخ داد.")
+    <a href="." class="reload">@L.T("Reload", "بارگذاری مجدد")</a>
+    <span class="dismiss">×</span>
+</div>
+
+@code {
+    [CascadingParameter] private Loc L { get; set; } = default!;
+}
